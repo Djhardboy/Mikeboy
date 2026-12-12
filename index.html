@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="FlipCéd">
+<title>FlipCéd</title>
+<meta name="claude:search" content="App d'animation image par image pour iPad, dans le style d'un flipbook : on dessine chaque image au crayon, on voit l'image d'avant en transparence, puis on joue l'animation et on l'exporte en GIF. Écrite pour fonctionner sur les vieux iPad (iOS 9).">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#1d1f27;color:#eee;font:15px -apple-system,Helvetica,Arial,sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:rgba(0,0,0,0)}
+#app{position:absolute;top:0;left:0;right:0;bottom:0;display:-webkit-flex;display:flex;-webkit-flex-direction:column;flex-direction:column}
+.bar{display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-flex-wrap:wrap;flex-wrap:wrap;padding:4px 6px;background:#2b2e3a}
+.bar b{font-size:18px;margin:0 10px 0 4px;color:#ff8c33}
+.sp{-webkit-flex:1;flex:1}
+button,select{background:#3d4152;color:#fff;border:0;border-radius:8px;padding:0 12px;height:44px;margin:3px;font-size:15px;-webkit-appearance:none;font-family:inherit}
+button.on{background:#ff7a1a}
+button:active{opacity:.7}
+#main{-webkit-flex:1;flex:1;display:-webkit-flex;display:flex;min-height:0}
+#tools{width:96px;background:#2b2e3a;padding:4px;overflow-y:auto;-webkit-overflow-scrolling:touch;text-align:center}
+#tools button{width:84px;padding:0}
+#tools p{margin:8px 0 2px;font-size:12px;color:#aab}
+.sw{display:inline-block;width:30px;height:30px;border-radius:17px;margin:2px;border:3px solid #2b2e3a;box-shadow:0 0 0 1px #555}
+.sw.on{border-color:#fff}
+.sz{display:inline-block;width:40px;height:40px;margin:2px;border-radius:8px;background:#3d4152;position:relative}
+.sz.on{background:#ff7a1a}
+.sz i{position:absolute;left:50%;top:50%;background:#fff;border-radius:50%}
+#wrap{-webkit-flex:1;flex:1;display:-webkit-flex;display:flex;-webkit-align-items:center;align-items:center;-webkit-justify-content:center;justify-content:center;min-width:0;position:relative}
+#stage{background:#fff;box-shadow:0 2px 14px rgba(0,0,0,.6)}
+#strip{height:92px;background:#262833;overflow-x:auto;overflow-y:hidden;white-space:nowrap;-webkit-overflow-scrolling:touch;padding:4px}
+.fr{display:inline-block;vertical-align:top;margin:2px;border:3px solid transparent;border-radius:6px;position:relative}
+.fr.on{border-color:#ff7a1a}
+.fr canvas{display:block;width:96px;height:72px;background:#fff}
+.fr span{position:absolute;left:3px;top:1px;font-size:11px;color:#555}
+#info{margin:0 8px;color:#aab}
+#toast{position:absolute;left:50%;top:70px;-webkit-transform:translateX(-50%);transform:translateX(-50%);background:#000;color:#fff;padding:10px 16px;border-radius:10px;display:none;z-index:9;max-width:80%;text-align:center}
+#ov{position:absolute;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.85);display:none;z-index:8;text-align:center;padding:30px 20px;overflow:auto}
+#ov img{max-width:90%;max-height:60%;background:#fff;-webkit-touch-callout:default;-webkit-user-select:auto}
+#ov p{font-size:17px;max-width:600px;margin:14px auto}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="bar">
+    <b>FlipCéd</b>
+    <button id="play">▶ Jouer</button>
+    <select id="fps"></select>
+    <button id="onion" class="on">Pelure</button>
+    <button id="undo">↶ Annuler</button>
+    <button id="redo">↷ Refaire</button>
+    <span class="sp"></span>
+    <button id="clear">Vider l'image</button>
+    <button id="gif">Exporter GIF</button>
+    <button id="new">Nouveau</button>
+  </div>
+  <div id="main">
+    <div id="tools">
+      <button id="t-pen" class="on">Crayon</button>
+      <button id="t-eraser">Gomme</button>
+      <button id="t-fill">Remplir</button>
+      <p>Taille</p>
+      <div id="sizes"></div>
+      <p>Couleur</p>
+      <div id="colors"></div>
+    </div>
+    <div id="wrap"><canvas id="stage"></canvas></div>
+  </div>
+  <div class="bar">
+    <button id="add">+ Image</button>
+    <button id="dup">Dupliquer</button>
+    <button id="del">Supprimer</button>
+    <button id="left">◀ Déplacer</button>
+    <button id="right">Déplacer ▶</button>
+    <span id="info"></span>
+  </div>
+  <div id="strip"></div>
+</div>
+<div id="toast"></div>
+<div id="ov"><p id="ovmsg"></p><img id="ovimg" alt=""><p id="ovhelp"></p><button id="ovclose">Fermer</button></div>
+
+<script>
+(function () {
+  'use strict';
+  var W = 512, H = 384, KEY = 'flipced.v1', MAXF = 150;
+  var COLORS = ['#111111', '#ffffff', '#7a7a7a', '#e53935', '#ff8f00', '#fdd835', '#43a047', '#1e88e5', '#3949ab', '#8e24aa', '#f06292', '#6d4c41'];
+  var SIZES = [2, 5, 10, 20];
+
+  var $ = function (id) { return document.getElementById(id); };
+  var stage = $('stage'), sx = stage.getContext('2d');
+  stage.width = W; stage.height = H;
+
+  var frames = [], cur = 0, tool = 'pen', color = COLORS[0], size = 5, onion = true, fps = 8;
+  var playing = false, playIdx = 0, timer = null, pending = false, saveT = null;
+
+  function newFrame() {
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    return { c: c, url: null, u: [], r: [] };
+  }
+  function fctx() { return frames[cur].c.getContext('2d'); }
+
+  /* ---------- affichage ---------- */
+  function render() {
+    sx.globalAlpha = 1;
+    sx.fillStyle = '#fff';
+    sx.fillRect(0, 0, W, H);
+    if (playing) { sx.drawImage(frames[playIdx].c, 0, 0); return; }
+    if (onion) {
+      if (cur > 0) { sx.globalAlpha = 0.3; sx.drawImage(frames[cur - 1].c, 0, 0); }
+      if (cur < frames.length - 1) { sx.globalAlpha = 0.12; sx.drawImage(frames[cur + 1].c, 0, 0); }
+      sx.globalAlpha = 1;
+    }
+    sx.drawImage(frames[cur].c, 0, 0);
+  }
+  function req() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(function () { pending = false; render(); });
+  }
+  function fit() {
+    var wr = $('wrap'), w = wr.clientWidth - 16, h = wr.clientHeight - 16;
+    var s = Math.min(w / W, h / H);
+    if (s <= 0) return;
+    stage.style.width = Math.floor(W * s) + 'px';
+    stage.style.height = Math.floor(H * s) + 'px';
+  }
+
+  var toastT = null;
+  function toast(msg) {
+    var t = $('toast');
+    t.textContent = msg; t.style.display = 'block';
+    clearTimeout(toastT);
+    toastT = setTimeout(function () { t.style.display = 'none'; }, 2600);
+  }
+
+  /* ---------- bande des images ---------- */
+  function thumb(i) {
+    var el = $('strip').children[i];
+    if (!el) return;
+    var t = el.firstChild.getContext('2d');
+    t.fillStyle = '#fff'; t.fillRect(0, 0, 96, 72);
+    t.drawImage(frames[i].c, 0, 0, 96, 72);
+  }
+  function buildStrip() {
+    var s = $('strip'), i, d, c, n;
+    s.innerHTML = '';
+    for (i = 0; i < frames.length; i++) {
+      d = document.createElement('div');
+      d.className = 'fr' + (i === cur ? ' on' : '');
+      d.setAttribute('data-i', i);
+      c = document.createElement('canvas'); c.width = 96; c.height = 72;
+      n = document.createElement('span'); n.textContent = i + 1;
+      d.appendChild(c); d.appendChild(n);
+      s.appendChild(d);
+      thumb(i);
+    }
+    info();
+  }
+  function info() { $('info').textContent = 'Image ' + (cur + 1) + ' / ' + frames.length; }
+  function select(i) {
+    if (i === cur || i < 0 || i >= frames.length) return;
+    // on garde l'historique seulement pour l'image qu'on quitte et la nouvelle (mémoire du vieil iPad)
+    for (var k = 0; k < frames.length; k++) {
+      if (k !== cur && k !== i) { frames[k].u = []; frames[k].r = []; }
+    }
+    var kids = $('strip').children;
+    if (kids[cur]) kids[cur].className = 'fr';
+    cur = i;
+    if (kids[cur]) kids[cur].className = 'fr on';
+    info(); req();
+  }
+  $('strip').addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== this && !el.getAttribute('data-i')) el = el.parentNode;
+    if (el && el !== this && !playing) select(parseInt(el.getAttribute('data-i'), 10));
+  });
+
+  /* ---------- historique ---------- */
+  function snap() {
+    var f = frames[cur];
+    f.u.push(fctx().getImageData(0, 0, W, H));
+    if (f.u.length > 10) f.u.shift();
+    f.r = [];
+  }
+  function changed() {
+    frames[cur].url = null;
+    thumb(cur); req(); saveLater();
+  }
+  $('undo').onclick = function () {
+    var f = frames[cur];
+    if (!f.u.length || playing) return;
+    f.r.push(fctx().getImageData(0, 0, W, H));
+    fctx().putImageData(f.u.pop(), 0, 0);
+    changed();
+  };
+  $('redo').onclick = function () {
+    var f = frames[cur];
+    if (!f.r.length || playing) return;
+    f.u.push(fctx().getImageData(0, 0, W, H));
+    fctx().putImageData(f.r.pop(), 0, 0);
+    changed();
+  };
+
+  /* ---------- dessin ---------- */
+  var drawing = false, touchId = null, last = null, lastMid = null, dctx = null;
+  function pt(cx, cy) {
+    var r = stage.getBoundingClientRect();
+    return { x: (cx - r.left) * W / r.width, y: (cy - r.top) * H / r.height };
+  }
+  function hexRgb(h) { return [parseInt(h.substr(1, 2), 16), parseInt(h.substr(3, 2), 16), parseInt(h.substr(5, 2), 16)]; }
+
+  function down(p) {
+    if (playing) return;
+    snap();
+    if (tool === 'fill') { fill(p.x, p.y); changed(); return; }
+    drawing = true;
+    dctx = fctx();
+    dctx.lineCap = 'round'; dctx.lineJoin = 'round';
+    dctx.globalCompositeOperation = tool === 'eraser' ? 'destination-out' : 'source-over';
+    dctx.strokeStyle = dctx.fillStyle = color;
+    dctx.lineWidth = tool === 'eraser' ? size * 2.5 : size;
+    dctx.beginPath();
+    dctx.arc(p.x, p.y, dctx.lineWidth / 2, 0, Math.PI * 2);
+    dctx.fill();
+    last = p; lastMid = p;
+    req();
+  }
+  function move(p) {
+    if (!drawing) return;
+    var mid = { x: (last.x + p.x) / 2, y: (last.y + p.y) / 2 };
+    dctx.beginPath();
+    dctx.moveTo(lastMid.x, lastMid.y);
+    dctx.quadraticCurveTo(last.x, last.y, mid.x, mid.y);
+    dctx.stroke();
+    lastMid = mid; last = p;
+    req();
+  }
+  function up() {
+    if (!drawing) return;
+    dctx.beginPath();
+    dctx.moveTo(lastMid.x, lastMid.y);
+    dctx.lineTo(last.x, last.y);
+    dctx.stroke();
+    dctx.globalCompositeOperation = 'source-over';
+    drawing = false;
+    changed();
+  }
+
+  stage.addEventListener('touchstart', function (e) {
+    e.preventDefault();
+    if (touchId !== null) return;
+    var t = e.changedTouches[0];
+    touchId = t.identifier;
+    down(pt(t.clientX, t.clientY));
+  });
+  stage.addEventListener('touchmove', function (e) {
+    e.preventDefault();
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      var t = e.changedTouches[i];
+      if (t.identifier === touchId) move(pt(t.clientX, t.clientY));
+    }
+  });
+  function tend(e) {
+    for (var i = 0; i < e.changedTouches.length; i++) {
+      if (e.changedTouches[i].identifier === touchId) { touchId = null; up(); }
+    }
+  }
+  stage.addEventListener('touchend', tend);
+  stage.addEventListener('touchcancel', tend);
+  // souris (pour essayer sur un ordinateur)
+  var mouse = false;
+  stage.addEventListener('mousedown', function (e) { mouse = true; down(pt(e.clientX, e.clientY)); });
+  window.addEventListener('mousemove', function (e) { if (mouse) move(pt(e.clientX, e.clientY)); });
+  window.addEventListener('mouseup', function () { if (mouse) { mouse = false; up(); } });
+  // empêche la page de bouger, sauf la bande d'images
+  document.addEventListener('touchmove', function (e) {
+    var el = e.target;
+    while (el) {
+      if (el.id === 'strip' || el.id === 'tools' || el.id === 'ov') return;
+      el = el.parentNode;
+    }
+    e.preventDefault();
+  });
+
+  /* ---------- remplissage ---------- */
+  function fill(fx, fy) {
+    var x = Math.floor(fx), y = Math.floor(fy);
+    if (x < 0 || y < 0 || x >= W || y >= H) return;
+    var ctx = fctx(), img = ctx.getImageData(0, 0, W, H), d = img.data;
+    var i0 = (y * W + x) * 4, tr = d[i0], tg = d[i0 + 1], tb = d[i0 + 2], ta = d[i0 + 3];
+    var fc = hexRgb(color), TOL = 110;
+    if (ta === 255 && tr === fc[0] && tg === fc[1] && tb === fc[2]) return;
+    var seen = new Uint8Array(W * H);
+    var match = function (p) {
+      var j = p * 4;
+      return Math.abs(d[j] - tr) + Math.abs(d[j + 1] - tg) + Math.abs(d[j + 2] - tb) + Math.abs(d[j + 3] - ta) <= TOL;
+    };
+    var stack = [y * W + x];
+    while (stack.length) {
+      var p = stack.pop();
+      if (seen[p] || !match(p)) continue;
+      var px = p % W, py = (p - px) / W, row = py * W, l = px, r = px, k, q, j;
+      while (l > 0 && !seen[row + l - 1] && match(row + l - 1)) l--;
+      while (r < W - 1 && !seen[row + r + 1] && match(row + r + 1)) r++;
+      for (k = l; k <= r; k++) {
+        q = row + k; seen[q] = 1; j = q * 4;
+        d[j] = fc[0]; d[j + 1] = fc[1]; d[j + 2] = fc[2]; d[j + 3] = 255;
+        if (py > 0 && !seen[q - W] && match(q - W)) stack.push(q - W);
+        if (py < H - 1 && !seen[q + W] && match(q + W)) stack.push(q + W);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  /* ---------- outils ---------- */
+  function setTool(t) {
+    tool = t;
+    $('t-pen').className = t === 'pen' ? 'on' : '';
+    $('t-eraser').className = t === 'eraser' ? 'on' : '';
+    $('t-fill').className = t === 'fill' ? 'on' : '';
+  }
+  $('t-pen').onclick = function () { setTool('pen'); };
+  $('t-eraser').onclick = function () { setTool('eraser'); };
+  $('t-fill').onclick = function () { setTool('fill'); };
+
+  (function () {
+    var box = $('sizes'), i, el, dot;
+    for (i = 0; i < SIZES.length; i++) {
+      el = document.createElement('span');
+      el.className = 'sz' + (SIZES[i] === size ? ' on' : '');
+      dot = document.createElement('i');
+      var dd = Math.min(SIZES[i] + 2, 24);
+      dot.style.width = dot.style.height = dd + 'px';
+      dot.style.marginLeft = dot.style.marginTop = (-dd / 2) + 'px';
+      el.appendChild(dot);
+      el.setAttribute('data-s', SIZES[i]);
+      box.appendChild(el);
+    }
+    box.addEventListener('click', function (e) {
+      var t = e.target; if (t.tagName === 'I') t = t.parentNode;
+      if (!t.getAttribute('data-s')) return;
+      size = parseInt(t.getAttribute('data-s'), 10);
+      for (var k = 0; k < box.children.length; k++) box.children[k].className = 'sz';
+      t.className = 'sz on';
+    });
+    var cb = $('colors');
+    for (i = 0; i < COLORS.length; i++) {
+      el = document.createElement('span');
+      el.className = 'sw' + (i === 0 ? ' on' : '');
+      el.style.background = COLORS[i];
+      el.setAttribute('data-c', COLORS[i]);
+      cb.appendChild(el);
+    }
+    cb.addEventListener('click', function (e) {
+      var c = e.target.getAttribute('data-c');
+      if (!c) return;
+      color = c;
+      for (var k = 0; k < cb.children.length; k++) cb.children[k].className = 'sw';
+      e.target.className = 'sw on';
+      if (tool === 'eraser') setTool('pen');
+    });
+    var s = $('fps'), opts = [2, 4, 6, 8, 10, 12, 15, 24];
+    for (i = 0; i < opts.length; i++) {
+      el = document.createElement('option');
+      el.value = opts[i]; el.textContent = opts[i] + ' img/s';
+      s.appendChild(el);
+    }
+    s.value = fps;
+    s.onchange = function () {
+      fps = parseInt(s.value, 10);
+      if (playing) { stop(); play(); }
+      saveLater();
+    };
+  })();
+
+  $('onion').onclick = function () { onion = !onion; this.className = onion ? 'on' : ''; req(); };
+
+  /* ---------- lecture ---------- */
+  function play() {
+    playing = true; playIdx = 0;
+    $('play').textContent = '■ Arrêter'; $('play').className = 'on';
+    req();
+    timer = setInterval(function () { playIdx = (playIdx + 1) % frames.length; req(); }, 1000 / fps);
+  }
+  function stop() {
+    playing = false; clearInterval(timer);
+    $('play').textContent = '▶ Jouer'; $('play').className = '';
+    req();
+  }
+  $('play').onclick = function () { if (playing) stop(); else play(); };
+
+  /* ---------- gestion des images ---------- */
+  function insertAfter(f) {
+    if (frames.length >= MAXF) { toast('Maximum ' + MAXF + ' images sur cet iPad'); return; }
+    frames.splice(cur + 1, 0, f);
+    var old = cur; cur = cur + 1;
+    frames[old].u = []; frames[old].r = [];
+    buildStrip(); req(); saveLater();
+    var s = $('strip'); s.scrollLeft = Math.max(0, cur * 108 - s.clientWidth / 2);
+  }
+  $('add').onclick = function () { if (!playing) insertAfter(newFrame()); };
+  $('dup').onclick = function () {
+    if (playing) return;
+    var f = newFrame();
+    f.c.getContext('2d').drawImage(frames[cur].c, 0, 0);
+    insertAfter(f);
+  };
+  $('del').onclick = function () {
+    if (playing) return;
+    if (frames.length === 1) { $('clear').onclick(); return; }
+    if (!confirm('Supprimer l\'image ' + (cur + 1) + ' ?')) return;
+    frames.splice(cur, 1);
+    if (cur >= frames.length) cur = frames.length - 1;
+    buildStrip(); req(); saveLater();
+  };
+  function swap(dir) {
+    var j = cur + dir;
+    if (playing || j < 0 || j >= frames.length) return;
+    var t = frames[cur]; frames[cur] = frames[j]; frames[j] = t;
+    cur = j;
+    buildStrip(); req(); saveLater();
+  }
+  $('left').onclick = function () { swap(-1); };
+  $('right').onclick = function () { swap(1); };
+  $('clear').onclick = function () {
+    if (playing) return;
+    snap();
+    fctx().clearRect(0, 0, W, H);
+    changed();
+  };
+  $('new').onclick = function () {
+    if (playing) return;
+    if (!confirm('Commencer une nouvelle animation ? L\'animation actuelle sera effacée.')) return;
+    frames = [newFrame()]; cur = 0;
+    buildStrip(); req(); saveLater();
+  };
+
+  /* ---------- sauvegarde automatique ---------- */
+  function saveLater() { clearTimeout(saveT); saveT = setTimeout(save, 800); }
+  function save() {
+    try {
+      var urls = [];
+      for (var i = 0; i < frames.length; i++) {
+        if (!frames[i].url) frames[i].url = frames[i].c.toDataURL('image/png');
+        urls.push(frames[i].url);
+      }
+      localStorage.setItem(KEY, JSON.stringify({ fps: fps, cur: cur, frames: urls }));
+    } catch (e) {
+      toast('Plus de place pour sauvegarder. Exporte ton GIF et fais « Nouveau ».');
+    }
+  }
+  function load(done) {
+    var data = null;
+    try { data = JSON.parse(localStorage.getItem(KEY)); } catch (e) { data = null; }
+    if (!data || !data.frames || !data.frames.length) { frames = [newFrame()]; done(); return; }
+    fps = data.fps || 8; $('fps').value = fps;
+    var left = data.frames.length;
+    frames = [];
+    for (var i = 0; i < data.frames.length; i++) {
+      (function (i, url) {
+        var f = newFrame(); f.url = url; frames[i] = f;
+        var img = new Image();
+        img.onload = img.onerror = function () {
+          try { f.c.getContext('2d').drawImage(img, 0, 0); } catch (e) {}
+          left--;
+          if (!left) { cur = Math.min(data.cur || 0, frames.length - 1); done(); }
+        };
+        img.src = url;
+      })(i, data.frames[i]);
+    }
+  }
+
+  /* ---------- export GIF ---------- */
+  function lzw(idx, out) {
+    var clear = 256, eoi = 257, size = 9, next = 258, table = {};
+    var buf = [], acc = 0, shift = 0, i, k, key, code, pre;
+    function emit(c) {
+      acc |= c << shift; shift += size;
+      while (shift >= 8) { buf.push(acc & 255); acc >>>= 8; shift -= 8; }
+    }
+    emit(clear);
+    pre = idx[0];
+    for (i = 1; i < idx.length; i++) {
+      k = idx[i]; key = pre * 256 + k; code = table[key];
+      if (code === undefined) {
+        emit(pre);
+        if (next === 4096) { emit(clear); next = 258; size = 9; table = {}; }
+        else { if (next >= (1 << size)) size++; table[key] = next++; }
+        pre = k;
+      } else pre = code;
+    }
+    emit(pre); emit(eoi);
+    if (shift > 0) buf.push(acc & 255);
+    out.push(8);
+    for (i = 0; i < buf.length; i += 255) {
+      var n = Math.min(255, buf.length - i);
+      out.push(n);
+      for (k = 0; k < n; k++) out.push(buf[i + k]);
+    }
+    out.push(0);
+  }
+  function word(out, v) { out.push(v & 255, (v >> 8) & 255); }
+  function gifHeader(out, w, h) {
+    var s = 'GIF89a', i, r, g, b;
+    for (i = 0; i < 6; i++) out.push(s.charCodeAt(i));
+    word(out, w); word(out, h);
+    out.push(0xF7, 0, 0);
+    for (r = 0; r < 6; r++) for (g = 0; g < 6; g++) for (b = 0; b < 6; b++) out.push(r * 51, g * 51, b * 51);
+    for (i = 216; i < 256; i++) out.push(0, 0, 0);
+    out.push(0x21, 0xFF, 0x0B);
+    s = 'NETSCAPE2.0';
+    for (i = 0; i < 11; i++) out.push(s.charCodeAt(i));
+    out.push(3, 1, 0, 0, 0);
+  }
+  function gifFrame(out, rgba, w, h, delay) {
+    out.push(0x21, 0xF9, 4, 0); word(out, delay); out.push(0, 0);
+    out.push(0x2C); word(out, 0); word(out, 0); word(out, w); word(out, h); out.push(0);
+    var n = w * h, idx = new Uint8Array(n), j;
+    for (var p = 0; p < n; p++) {
+      j = p * 4;
+      idx[p] = ((rgba[j] * 5 + 127) / 255 | 0) * 36 + ((rgba[j + 1] * 5 + 127) / 255 | 0) * 6 + ((rgba[j + 2] * 5 + 127) / 255 | 0);
+    }
+    lzw(idx, out);
+  }
+  function toB64(bytes) {
+    var s = '', i, CH = 8192;
+    for (i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.slice(i, i + CH));
+    return btoa(s);
+  }
+  window.FlipGif = { header: gifHeader, frame: gifFrame, b64: toB64 }; // pour les tests
+
+  $('gif').onclick = function () {
+    if (playing) stop();
+    var ov = $('ov'), msg = $('ovmsg'), img = $('ovimg'), help = $('ovhelp');
+    ov.style.display = 'block'; img.style.display = 'none'; help.textContent = ''; $('ovclose').style.display = 'none';
+    var out = [], c = document.createElement('canvas'), x;
+    c.width = W; c.height = H; x = c.getContext('2d');
+    gifHeader(out, W, H);
+    var i = 0, delay = Math.max(2, Math.round(100 / fps));
+    function step() {
+      if (i < frames.length) {
+        msg.textContent = 'Création du GIF… image ' + (i + 1) + ' / ' + frames.length;
+        x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.drawImage(frames[i].c, 0, 0);
+        gifFrame(out, x.getImageData(0, 0, W, H).data, W, H, delay);
+        i++;
+        setTimeout(step, 10);
+        return;
+      }
+      out.push(0x3B);
+      img.src = 'data:image/gif;base64,' + toB64(out);
+      img.style.display = 'inline';
+      msg.textContent = 'Ton GIF est prêt !';
+      help.textContent = 'Garde le doigt appuyé sur l\'image, puis touche « Enregistrer l\'image » pour la mettre dans Photos.';
+      $('ovclose').style.display = 'inline-block';
+    }
+    setTimeout(step, 30);
+  };
+  $('ovclose').onclick = function () { $('ov').style.display = 'none'; $('ovimg').src = ''; };
+
+  /* ---------- départ ---------- */
+  window.addEventListener('resize', fit);
+  window.addEventListener('orientationchange', function () { setTimeout(fit, 300); });
+  load(function () { fit(); buildStrip(); render(); });
+})();
+</script>
+</body>
+</html>
